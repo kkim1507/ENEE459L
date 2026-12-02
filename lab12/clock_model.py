@@ -150,17 +150,66 @@ def rms_skew_ms(hop_ms: float, frame_ms_: float) -> float:
 
 
 def quantisation_floor(hop_ms: float, frame_ms_: float) -> dict[str, Any]:
-    pass
+    a = _positive(hop_ms, "hop_ms")
+    b = _positive(frame_ms_, "frame_ms")
+    wc = worst_case_skew_ms(a, b)
+    rms = rms_skew_ms(a, b)
+    va = a * a
+    vb = b * b
+    return {
+        "worst_case_ms": wc,
+        "rms_ms": rms,
+        "ratio": wc / rms,
+        "dominant": "hop" if a >= b else "frame",
+        "dominant_share": max(va, vb) / (va + vb),
+    }
 
 
-def stamp_triple(capture_s: float, available_s: float,
-                 decided_s: float) -> dict[str, float]:
-    pass
+def stamp_triple(capture_s: float, available_s: float, decided_s: float) -> dict[str, float]:
+    c = _nonneg(capture_s, "capture_s")
+    a = _nonneg(available_s, "available_s")
+    d = _nonneg(decided_s, "decided_s")
+    if a < c:
+        raise ClockError(
+            f"available_s is {a} and capture_s is {c}. The event became "
+            "available before it was captured."
+        )
+    if d < a:
+        raise ClockError(
+            f"decided_s is {d} and available_s is {a}. The event was decided "
+            "before it became available."
+        )
+    return {
+        "capture_s": c,
+        "available_s": a,
+        "decided_s": d,
+        "to_available_ms": (a - c) * MS_PER_S,
+        "to_decided_ms": (d - a) * MS_PER_S,
+        "total_ms": (d - c) * MS_PER_S,
+    }
 
 
 def clock_agreement_ms(readings_a: Sequence[float],
                        readings_b: Sequence[float]) -> float:
-    pass
+    try:
+        a = list(readings_a)
+        b = list(readings_b)
+    except TypeError as exc:
+        raise ClockError("Clock readings must be iterable sequences.") from exc
+    if not a or not b:
+        raise ClockError("Clock readings cannot be empty.")
+    if len(a) != len(b):
+        raise ClockError(
+            f"{len(a)} readings from clock A against {len(b)} from clock B. "
+            "Clock readings must be simultaneous pairs."
+        )
+
+    worst = 0.0
+    for i, (x, y) in enumerate(zip(a, b)):
+        x_s = _finite(x, f"readings_a[{i}]")
+        y_s = _finite(y, f"readings_b[{i}]")
+        worst = max(worst, abs(x_s - y_s))
+    return worst * MS_PER_S
 
 
 def queue_ms(capture_s: float, available_s: float) -> float:
